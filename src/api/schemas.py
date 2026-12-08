@@ -1,5 +1,5 @@
-from datetime import date, time
-from typing import Optional, List, Dict
+from datetime import date, datetime, time
+from typing import Optional, List, Dict, Literal
 from pydantic import BaseModel, field_validator, ConfigDict
 
 
@@ -168,3 +168,119 @@ class MentorResponse(BaseModel):
     answer: str
     conversation_history: List[ConversationMessage]
     plan_id: int
+
+
+# Study assistant schemas
+StudyKind = Literal["notes", "flashcards", "questions", "bundle", "video_script"]
+
+
+class StudyRequest(BaseModel):
+    """Request one generated study artifact for a topic."""
+
+    kind: StudyKind = "notes"
+    topic: str
+    context: Optional[str] = None      # syllabus excerpt, chapter text, pasted notes
+    level: str = "university undergraduate"
+    count: int = 12                    # cards or questions to generate
+    minutes: int = 5                   # target video length
+    days: int = 7                      # planning horizon for bundle/questions
+    start_date: Optional[date] = None  # anchors every review date; defaults to today
+
+    @field_validator("topic")
+    @classmethod
+    def check_topic(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("topic must not be empty")
+        return v.strip()
+
+    @field_validator("count")
+    @classmethod
+    def check_count(cls, v: int) -> int:
+        if v < 1 or v > 40:
+            raise ValueError("count must be between 1 and 40")
+        return v
+
+    @field_validator("minutes")
+    @classmethod
+    def check_minutes(cls, v: int) -> int:
+        if v < 1 or v > 30:
+            raise ValueError("minutes must be between 1 and 30")
+        return v
+
+    @field_validator("days")
+    @classmethod
+    def check_days(cls, v: int) -> int:
+        if v < 1 or v > 60:
+            raise ValueError("days must be between 1 and 60")
+        return v
+
+
+class TechniqueInfo(BaseModel):
+    """One entry in the study-technique knowledge base."""
+
+    id: str
+    name: str
+    evidence: str
+    citation: str
+    summary: str
+    best_for: List[str]
+
+
+# Study review loop schemas
+Grade = Literal["again", "hard", "good", "easy"]
+
+
+class ReviewRequest(BaseModel):
+    """Grade one stored card and reschedule it.
+
+    `session_minutes` is self-reported: only the student knows how long the
+    session actually ran, and it is one of the features a personalised plan
+    would use, so it is part of the outcome rather than guessed at.
+    """
+
+    card_id: int
+    grade: Grade
+    session_minutes: int = 10
+
+    @field_validator("session_minutes")
+    @classmethod
+    def check_session_minutes(cls, v: int) -> int:
+        if v < 0 or v > 600:
+            raise ValueError("session_minutes must be between 0 and 600")
+        return v
+
+
+class ReviewResponse(BaseModel):
+    """What the grade did to the card."""
+
+    card_id: int
+    deck_id: int
+    grade: str
+    technique: str
+    session_minutes: int
+    interval_days: int
+    ease: float
+    due_on: date
+    reviewed_at: datetime
+
+
+class CardResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    front: str
+    back: str
+    technique: str
+    difficulty: Optional[str]
+    due_on: date
+    interval_step: int
+    ease: float
+
+
+class DeckDueResponse(BaseModel):
+    """The cards of one deck due on or before a day."""
+
+    deck_id: int
+    topic: str
+    on: date
+    cards: List[CardResponse]

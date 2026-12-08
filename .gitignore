@@ -1,4 +1,6 @@
 .venv/
 .env
 *.env
-scheduler.db
+scheduler.db._*
+.DS_Store
+._*

@@ -30,6 +30,12 @@ def plan(
     score: bool = typer.Option(False, "--score", help="Print balance score report"),
     rules: bool = typer.Option(False, "--rules", help="Print rules violation report"),
     chat: bool = typer.Option(False, "--chat", help="Start interactive mentor chat after generating"),
+    study: str = typer.Option(
+        "",
+        "--study",
+        help="Generate study material: notes | flashcards | questions | bundle | video_script",
+    ),
+    topic: str = typer.Option("", help="Topic for --study, e.g. 'Photosynthesis'"),
 ) -> None:
     """Generate a weekly schedule and print it to the terminal."""
 
@@ -69,6 +75,9 @@ def plan(
     if chat:
         _run_chat(weekly_grid, prefs)
 
+    if study:
+        _run_study(study, topic)
+
 def _run_chat(weekly_grid: dict, prefs) -> None:
     """Interactive multi-turn mentor chat loop."""
     print("\n==================== AI MENTOR CHAT ====================")
@@ -102,6 +111,27 @@ def _run_chat(weekly_grid: dict, prefs) -> None:
         except Exception as e:
             print(f"\nUnexpected error: {e}\n")
             break
+
+
+def _run_study(kind: str, topic: str) -> None:
+    """Generate study material from the CLI."""
+    from .study import SUPPORTED_KINDS, generate_material, print_study_material
+
+    if not topic.strip():
+        print(f"\n--study needs --topic. Kinds: {', '.join(SUPPORTED_KINDS)}\n")
+        return
+    if kind not in SUPPORTED_KINDS:
+        print(f"\nUnknown study kind '{kind}'. Choose: {', '.join(SUPPORTED_KINDS)}\n")
+        return
+
+    try:
+        material = generate_material(kind=kind, topic=topic)
+    except (RuntimeError, ValueError) as e:
+        print(f"\nError: {e}\n")
+        return
+
+    print_study_material(material)
+
 
 def main() -> None:
     app()

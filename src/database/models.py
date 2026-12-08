@@ -1,7 +1,7 @@
 from datetime import date, time
 from sqlalchemy import (
     Column, Integer, String, Float, Boolean,
-    Date, Time, ForeignKey, Text
+    Date, DateTime, Time, ForeignKey, Text
 )
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -19,6 +19,7 @@ class UserORM(Base):
     plans = relationship("PlanORM", back_populates="user", cascade="all, delete-orphan")
     tasks = relationship("TaskORM", back_populates="user", cascade="all, delete-orphan")
     events = relationship("EventORM", back_populates="user", cascade="all, delete-orphan")
+    decks = relationship("StudyDeckORM", back_populates="user", cascade="all, delete-orphan")
     
 class TaskORM(Base):
     __tablename__ = "tasks"
@@ -94,3 +95,50 @@ class PlanBlockORM(Base):
     end_time = Column(Time, nullable=False)
     category = Column(String, nullable=False)
     plan = relationship("PlanORM", back_populates="blocks")
+
+
+# Study assistant — persisted flashcard decks and the review outcome log
+class StudyDeckORM(Base):
+    __tablename__ = "study_decks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    topic = Column(String, nullable=False)
+    level = Column(String, nullable=True)
+    created_at = Column(Date, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user = relationship("UserORM", back_populates="decks")
+    cards = relationship("StudyCardORM", back_populates="deck",
+                         cascade="all, delete-orphan")
+
+
+class StudyCardORM(Base):
+    __tablename__ = "study_cards"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    deck_id = Column(Integer, ForeignKey("study_decks.id"), nullable=False, index=True)
+    front = Column(Text, nullable=False)
+    back = Column(Text, nullable=False)
+    technique = Column(String, nullable=False)
+    difficulty = Column(String, nullable=True)
+    due_on = Column(Date, nullable=False, index=True)
+    interval_step = Column(Integer, nullable=False, default=0)
+    ease = Column(Float, nullable=False, default=2.5)
+    deck = relationship("StudyDeckORM", back_populates="cards")
+    reviews = relationship("StudyReviewORM", back_populates="card",
+                           cascade="all, delete-orphan")
+
+
+class StudyReviewORM(Base):
+    """One graded review — the outcome data a personalisation model learns from."""
+
+    __tablename__ = "study_reviews"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    card_id = Column(Integer, ForeignKey("study_cards.id"), nullable=False, index=True)
+    technique = Column(String, nullable=False)
+    grade = Column(String, nullable=False)
+    session_minutes = Column(Integer, nullable=False)
+    interval_days = Column(Integer, nullable=False)
+    ease = Column(Float, nullable=False)
+    reviewed_at = Column(DateTime(timezone=True), nullable=False)
+    card = relationship("StudyCardORM", back_populates="reviews")

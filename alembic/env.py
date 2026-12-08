@@ -9,6 +9,25 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.database.models import Base
 
+
+# macOS writes `._*` sidecars next to files on foreign volumes (this repo lives
+# on one). They end in `.py`, so alembic would load them as revisions and fail
+# on their null bytes; drop them before the revision map is built.
+def _drop_appledouble(directory: str) -> None:
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith("._"):
+            try:
+                os.remove(os.path.join(directory, name))
+            except OSError:
+                pass
+
+
+_drop_appledouble(os.path.join(os.path.dirname(os.path.abspath(__file__)), "versions"))
+
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

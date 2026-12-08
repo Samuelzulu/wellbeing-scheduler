@@ -14,8 +14,8 @@ by Claude that explains your schedule and suggests improvements conversationally
 - Alembic (database migrations)
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
-- Anthropic SDK — claude-sonnet-4-6 (AI mentor)
-- Pytest (164 tests)
+- Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
+- Pytest (255 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -31,6 +31,9 @@ proj1/
 │   ├── scoring.py         # Balance scorer — rates study / wellness / free time ratio
 │   ├── rules.py           # Constraint checks — late study, back-to-back, free time
 │   ├── mentor.py          # AI mentor — schedule serialiser, system prompt, Anthropic SDK
+│   ├── techniques.py      # Study-technique knowledge base — 13 evidence-rated methods
+│   ├── study.py           # Study assistant — notes, flashcards, questions, bundle, video script
+│   ├── review.py          # Review scheduling — grades, interval ladder, ease adjustment
 │   ├── cli.py             # Typer CLI — schedule generation + interactive mentor chat
 │   ├── database/
 │   │   ├── models.py      # SQLAlchemy ORM models
@@ -43,7 +46,8 @@ proj1/
 │           ├── tasks.py   # GET, POST, PATCH, DELETE /tasks
 │           ├── events.py  # GET, POST, DELETE /events
 │           ├── plans.py   # POST /plans/generate, GET /plans, GET /plans/{id}
-│           └── mentor.py  # POST /mentor/advice
+│           ├── mentor.py  # POST /mentor/advice
+│           └── study.py   # GET /study/techniques, POST /study/generate
 ├── alembic/               # Database migrations
 ├── tests/
 │   ├── conftest.py            # Shared fixtures and in-memory DB setup
@@ -53,7 +57,9 @@ proj1/
 │   ├── test_api_tasks.py      # 28 tasks API tests
 │   ├── test_api_events.py     # 14 events API tests
 │   ├── test_api_plans.py      # 19 plans API tests
-│   └── test_mentor.py         # 21 mentor tests (mocked API calls)
+│   ├── test_mentor.py         # 21 mentor tests (mocked API calls)
+│   ├── test_study.py          # 61 study assistant tests (mocked API calls)
+│   └── test_study_review.py   # 33 review-loop tests (persistence, due cards, grading)
 ├── alembic.ini
 ├── scheduler.db           # SQLite database (auto-created on first run)
 └── README.md
@@ -154,6 +160,15 @@ PYTHONPATH=. pytest tests/ -v
 |---|---|---|
 | `POST` | `/mentor/advice` | Ask the AI mentor a question about a saved plan |
 
+### Study assistant
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/study/techniques` | The evidence-based technique knowledge base |
+| `POST` | `/study/generate` | Generate notes, flashcards, questions, an exam bundle or a video script; flashcard decks are persisted |
+| `GET` | `/study/decks/{id}/due` | Cards in a deck due on or before `?on=YYYY-MM-DD` (default today) |
+| `POST` | `/study/review` | Grade a card (again/hard/good/easy), reschedule it and log the outcome |
+
 ### Health
 
 | Method | Endpoint | Description |
@@ -195,6 +210,37 @@ curl -X POST http://localhost:8000/mentor/advice \
       {"role": "assistant", "content": "Your schedule looks good overall..."}
     ]
   }'
+
+# generate flashcards for a topic — the deck is stored and comes back with ids
+curl -X POST http://localhost:8000/study/generate \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"flashcards","topic":"Enzyme kinetics","count":12}'
+
+# what is due in that deck today (deck_id comes from the response above)
+curl http://localhost:8000/study/decks/1/due
+
+# grade a card: it is rescheduled and the outcome is logged
+curl -X POST http://localhost:8000/study/review \
+  -H "Content-Type: application/json" \
+  -d '{"card_id":1,"grade":"good","session_minutes":20}'
+
+# generate study notes grounded in a chapter you paste in
+curl -X POST http://localhost:8000/study/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "kind": "notes",
+    "topic": "Enzyme kinetics",
+    "context": "Chapter 4: Michaelis-Menten, inhibition types only."
+  }'
+
+# weekly practice questions, or a 10-day exam bundle
+curl -X POST http://localhost:8000/study/generate \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"questions","topic":"Enzyme kinetics","count":14,"days":7}'
+
+curl -X POST http://localhost:8000/study/generate \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"bundle","topic":"Enzyme kinetics","days":10}'
 ```
 
 ---
@@ -217,6 +263,18 @@ curl -X POST http://localhost:8000/mentor/advice \
 - In-memory SQLite for isolated test runs
 - Swagger UI at `/docs` for interactive exploration
 
+**Study assistant (V4)**
+- Five artifacts from one topic: study notes, flashcards, weekly practice questions, exam bundles and video scripts
+- Grounded in 13 evidence-rated study techniques (retrieval practice, spaced repetition, interleaving, worked examples with fading, dual coding, SQ3R, and more)
+- Explicitly refuses low-utility habits: re-reading, highlighting, verbatim copying, cramming
+- Flashcards and practice questions arrive with review dates from an expanding schedule (1, 3, 7, 16, 35 days)
+- Practice questions climb Bloom's taxonomy from remember to create
+- Video output is a shootable script (scenes, on-screen text, narration, cues), not a rendered file
+- `GET /study/techniques` exposes the knowledge base; `--study <kind> --topic <topic>` in the CLI
+- Flashcard decks are persisted, so `GET /study/decks/{id}/due` can answer "what should I review today?"
+- `POST /study/review` grades a card, moves it along the interval ladder (1, 3, 7, 16, 35 days, stretched or shrunk by an ease factor) and stores every outcome: technique, session minutes, grade, resulting interval
+- That outcome log is the training data a personalised plan needs — nothing learns from it yet
+
 **AI mentor (V3)**
 - Explains the generated schedule in plain, friendly English
 - Suggests specific, actionable balance improvements
@@ -230,9 +288,11 @@ curl -X POST http://localhost:8000/mentor/advice \
 
 ## 🗺️ Roadmap
 
-### V4 — Ideas
-- File-based task/event input from the CLI (JSON or CSV)
-- Frontend UI to visualise the weekly grid
+### V5 — Ideas
+- Learn from the stored review outcomes: per-student session length, technique mix and break pattern, so plans adapt to how each student actually studies
+- Drop flashcard review sessions into the scheduling engine as real blocks
+- Render video scripts to slides or short clips, then export an `.mp4`
+- Frontend UI to visualise the weekly grid and flip through cards
 - Schedule export to calendar formats (`.ics`)
 
 ---

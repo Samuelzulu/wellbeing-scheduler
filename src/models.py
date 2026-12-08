@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict, field_validator
 from datetime import date, time
-from typing import Optional
+from typing import List, Optional
 
 
 class Event(BaseModel):
@@ -114,3 +114,55 @@ class Preferences(BaseModel):
         if v < 0:
             raise ValueError("Break minutes cannot be negative")
         return v
+
+
+# Study assistant models — generated study material
+class Flashcard(BaseModel):
+    """One spaced-repetition card."""
+
+    id: Optional[int] = None  # set once the card is persisted in a deck
+    front: str
+    back: str
+    technique: str
+    difficulty: Optional[str] = None
+    review_on: Optional[date] = None
+
+    @field_validator("front", "back")
+    @classmethod
+    def check_not_blank(cls, v):
+        if not v.strip():
+            raise ValueError("Flashcard text must not be blank")
+        return v
+
+
+class StudyQuestion(BaseModel):
+    """One practice question with a model answer and a Bloom level."""
+
+    question: str
+    answer: str
+    bloom: str
+    technique: str
+    review_on: Optional[date] = None
+
+    @field_validator("question", "answer")
+    @classmethod
+    def check_not_blank(cls, v):
+        if not v.strip():
+            raise ValueError("Question text must not be blank")
+        return v
+
+
+class StudyMaterial(BaseModel):
+    """A generated study artefact: notes, flashcards, questions, bundle or video script."""
+
+    kind: str
+    topic: str
+    context: Optional[str] = None
+    level: Optional[str] = None
+    techniques: List[str]
+    deck_id: Optional[int] = None  # set when the cards were persisted
+    generated_on: Optional[date] = None
+    body: str = ""
+    cards: List[Flashcard] = []
+    questions: List[StudyQuestion] = []
+    next_reviews: List[date] = []

@@ -1,8 +1,12 @@
-from datetime import date
-from typing import List, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 
-from .models import TaskORM, EventORM, WellnessGoalORM, PreferencesORM, PlanORM, PlanBlockORM
+from .models import (
+    TaskORM, EventORM, WellnessGoalORM, PreferencesORM, PlanORM, PlanBlockORM,
+    StudyCardORM, StudyDeckORM, StudyReviewORM,
+)
+from ..review import DEFAULT_EASE, next_schedule, steps_for_dates
 
 
 # Tasks
@@ -181,3 +185,89 @@ def get_user_by_email(db: Session, email: str) -> Optional["UserORM"]:
 def get_user_by_id(db: Session, user_id: int) -> Optional["UserORM"]:
     from .models import UserORM
     return db.query(UserORM).filter(UserORM.id == user_id).first()
+
+
+# Study decks and reviews
+def create_deck(db: Session, topic: str, cards: List,
+                level: Optional[str] = None) -> Tuple[StudyDeckORM, List[StudyCardORM]]:
+    """
+    Persist a generated flashcard deck. `cards` are Pydantic Flashcards that
+    already carry a review date.
+
+    Returns the deck and its card rows in the same order as `cards`, so the
+    caller can attach the new ids to the response it is about to send.
+    """
+    created_on = date.today()
+    deck = StudyDeckORM(topic=topic, level=level, created_at=created_on)
+    db.add(deck)
+    db.flush()  # get deck.id before adding cards
+
+    due_dates = [card.review_on or created_on for card in cards]
+    steps = steps_for_dates(due_dates)
+
+    rows = []
+    for card, due_on, step in zip(cards, due_dates, steps):
+        rows.append(StudyCardORM(
+            deck_id=deck.id,
+            front=card.front,
+            back=card.back,
+            technique=card.technique,
+            difficulty=card.difficulty,
+            due_on=due_on,
+            # the rung the generator gave the card, so a good review moves on
+            # from there instead of jumping back down the ladder
+            interval_step=step,
+            ease=DEFAULT_EASE,
+        ))
+    db.add_all(rows)
+    db.commit()
+    db.refresh(deck)
+    return deck, rows
+
+
+def get_deck(db: Session, deck_id: int) -> Optional[StudyDeckORM]:
+    return db.query(StudyDeckORM).filter(StudyDeckORM.id == deck_id).first()
+
+
+def get_due_cards(db: Session, deck_id: int, on: date) -> List[StudyCardORM]:
+    """Cards in a deck due on or before `on`, soonest first."""
+    return (
+        db.query(StudyCardORM)
+        .filter(StudyCardORM.deck_id == deck_id, StudyCardORM.due_on <= on)
+        .order_by(StudyCardORM.due_on, StudyCardORM.id)
+        .all()
+    )
+
+
+def record_review(db: Session, card_id: int, grade: str,
+                  session_minutes: int) -> Optional[Tuple[StudyCardORM, StudyReviewORM]]:
+    """
+    Grade a card: reschedule it and append the outcome to the review log.
+
+    Returns (card, review), or None when the card does not exist. The log row
+    keeps the technique and the session length as they were at the time, which
+    is the data a personalised study plan would learn from.
+    """
+    card = db.query(StudyCardORM).filter(StudyCardORM.id == card_id).first()
+    if not card:
+        return None
+
+    days, step, ease = next_schedule(card.interval_step, card.ease, grade)
+    card.interval_step = step
+    card.ease = ease
+    card.due_on = date.today() + timedelta(days=days)
+
+    review = StudyReviewORM(
+        card_id=card.id,
+        technique=card.technique,
+        grade=grade,
+        session_minutes=session_minutes,
+        interval_days=days,
+        ease=ease,
+        reviewed_at=datetime.now(timezone.utc),
+    )
+    db.add(review)
+    db.commit()
+    db.refresh(card)
+    db.refresh(review)
+    return card, review
