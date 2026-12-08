@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from ..database.session import init_db
-from .routers import tasks, events, plans, mentor, auth
+from .routers import tasks, events, plans, mentor, auth, imports
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -18,6 +18,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(auth.router)
+    app.include_router(imports.router)
     app.include_router(tasks.router)
     app.include_router(events.router)
     app.include_router(plans.router)
