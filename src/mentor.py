@@ -1,17 +1,11 @@
-import os
-import logging
 from datetime import date
 from typing import Dict, List, Optional
 
-import anthropic
-
+from .llm import complete
 from .scoring import score_week, print_score_report
 from .rules import run_all_rules, print_rules_report
 from .models import Preferences
 
-logger = logging.getLogger(__name__)
-
-MODEL = "claude-sonnet-4-6"
 MAX_TOKENS = 1024
 
 
@@ -126,30 +120,11 @@ def ask_mentor(
         conversation history including this turn, ready to pass back in
         for the next turn.
     """
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "ANTHROPIC_API_KEY environment variable is not set. "
-            "Run: export ANTHROPIC_API_KEY=your_key"
-        )
-
-    client = anthropic.Anthropic(api_key=api_key)
-    system_prompt = build_system_prompt(weekly_grid, prefs)
-
     history = list(conversation_history or [])
     history.append({"role": "user", "content": question})
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
-        system=system_prompt,
-        messages=history,
-    )
-
-    answer = response.content[0].text
+    answer = complete(build_system_prompt(weekly_grid, prefs), history, MAX_TOKENS)
     history.append({"role": "assistant", "content": answer})
-
-    logger.info("Mentor responded (%d tokens used).", response.usage.output_tokens)
     return answer, history
 
 

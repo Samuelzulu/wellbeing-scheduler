@@ -137,7 +137,7 @@ class TestBuildSystemPrompt:
 # ask_mentor
 class TestAskMentor:
     def test_returns_answer_and_history(self, sample_grid, prefs, mock_anthropic_response):
-        with patch("src.mentor.anthropic.Anthropic") as mock_client_cls:
+        with patch("src.llm.anthropic.Anthropic") as mock_client_cls:
             mock_client = MagicMock()
             mock_client.messages.create.return_value = mock_anthropic_response
             mock_client_cls.return_value = mock_client
@@ -153,7 +153,7 @@ class TestAskMentor:
         assert isinstance(history, list)
 
     def test_history_contains_user_and_assistant_turns(self, sample_grid, prefs, mock_anthropic_response):
-        with patch("src.mentor.anthropic.Anthropic") as mock_client_cls:
+        with patch("src.llm.anthropic.Anthropic") as mock_client_cls:
             mock_client = MagicMock()
             mock_client.messages.create.return_value = mock_anthropic_response
             mock_client_cls.return_value = mock_client
@@ -174,7 +174,7 @@ class TestAskMentor:
             {"role": "user", "content": "First question"},
             {"role": "assistant", "content": "First answer"},
         ]
-        with patch("src.mentor.anthropic.Anthropic") as mock_client_cls:
+        with patch("src.llm.anthropic.Anthropic") as mock_client_cls:
             mock_client = MagicMock()
             mock_client.messages.create.return_value = mock_anthropic_response
             mock_client_cls.return_value = mock_client
@@ -201,7 +201,7 @@ class TestAskMentor:
                 )
 
     def test_answer_is_string(self, sample_grid, prefs, mock_anthropic_response):
-        with patch("src.mentor.anthropic.Anthropic") as mock_client_cls:
+        with patch("src.llm.anthropic.Anthropic") as mock_client_cls:
             mock_client = MagicMock()
             mock_client.messages.create.return_value = mock_anthropic_response
             mock_client_cls.return_value = mock_client
@@ -219,7 +219,7 @@ class TestAskMentor:
 # get_schedule_summary
 class TestGetScheduleSummary:
     def test_returns_answer_and_history(self, sample_grid, prefs, mock_anthropic_response):
-        with patch("src.mentor.anthropic.Anthropic") as mock_client_cls:
+        with patch("src.llm.anthropic.Anthropic") as mock_client_cls:
             mock_client = MagicMock()
             mock_client.messages.create.return_value = mock_anthropic_response
             mock_client_cls.return_value = mock_client
@@ -231,7 +231,7 @@ class TestGetScheduleSummary:
         assert isinstance(history, list)
 
     def test_history_starts_with_user_turn(self, sample_grid, prefs, mock_anthropic_response):
-        with patch("src.mentor.anthropic.Anthropic") as mock_client_cls:
+        with patch("src.llm.anthropic.Anthropic") as mock_client_cls:
             mock_client = MagicMock()
             mock_client.messages.create.return_value = mock_anthropic_response
             mock_client_cls.return_value = mock_client
