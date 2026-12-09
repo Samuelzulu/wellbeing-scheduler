@@ -11,5 +11,6 @@ def test_page_is_served_at_root(client):
 def test_page_uses_the_deck_routes(client):
     html = client.get("/").text
 
-    for path in ("/auth/login", "/study/decks", "/study/due", "/study/review"):
+    for path in ("/auth/login", "/auth/me", "/study/decks", "/study/due",
+                 "/study/review"):
         assert path in html

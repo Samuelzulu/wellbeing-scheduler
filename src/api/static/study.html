@@ -128,7 +128,6 @@
 
 <script>
 const TOKEN_KEY = "study_token";
-const EMAIL_KEY = "study_email";
 
 const $ = (id) => document.getElementById(id);
 
@@ -289,11 +288,22 @@ async function load() {
   }
 }
 
-function start(email) {
+async function begin() {
+  if (!token()) {
+    show("login-panel", true);
+    return;
+  }
   show("login-panel", false);
   show("app", true);
-  $("who").textContent = email ? "Signed in as " + email : "Signed in";
-  load();
+  $("who").textContent = "Checking your session…";
+  try {
+    const me = await api("/auth/me");
+    $("who").textContent = "Signed in as " + me.email;
+    await load();
+  } catch (error) {
+    // a 401 already sent the student back to the sign-in form
+    if (token()) say("decks-msg", error.message, "error");
+  }
 }
 
 function stop() {
@@ -314,8 +324,7 @@ $("login-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ email: $("email").value, password: $("password").value }),
     });
     localStorage.setItem(TOKEN_KEY, body.access_token);
-    localStorage.setItem(EMAIL_KEY, $("email").value);
-    start($("email").value);
+    await begin();
   } catch (error) {
     say("login-msg", error.message, "error");
   } finally {
@@ -325,11 +334,7 @@ $("login-form").addEventListener("submit", async (event) => {
 
 $("signout").addEventListener("click", stop);
 
-if (token()) {
-  start(localStorage.getItem(EMAIL_KEY));
-} else {
-  show("login-panel", true);
-}
+begin();
 </script>
 </body>
 </html>
