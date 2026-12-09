@@ -15,7 +15,7 @@ by Claude that explains your schedule and suggests improvements conversationally
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
 - Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
-- Pytest (292 tests)
+- Pytest (312 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -59,7 +59,7 @@ proj1/
 │   ├── test_api_plans.py      # 19 plans API tests
 │   ├── test_mentor.py         # 21 mentor tests (mocked API calls)
 │   ├── test_study.py          # 61 study assistant tests (mocked API calls)
-│   ├── test_study_review.py   # 40 review-loop tests (persistence, due cards, grading)
+│   ├── test_study_review.py   # 60 review-loop tests (persistence, due cards, grading, listing, deleting)
 │   └── test_api_ownership.py  # 26 tests that rows stay with the student who owns them
 ├── alembic.ini
 ├── scheduler.db           # SQLite database (local, auto-created on first run, not committed)
@@ -182,12 +182,19 @@ PYTHONPATH=. pytest tests/ -v
 |---|---|---|
 | `GET` | `/study/techniques` | The evidence-based technique knowledge base (public) |
 | `POST` | `/study/generate` | Generate notes, flashcards, questions, an exam bundle or a video script; a flashcard deck is stored under the signed-in student |
+| `GET` | `/study/decks` | List **your** decks, newest first, with card and due-today counts |
 | `GET` | `/study/decks/{id}/due` | Cards in **your** deck due on or before `?on=YYYY-MM-DD` (default today) |
+| `GET` | `/study/due` | Every card due across **all** your decks on or before `?on=YYYY-MM-DD`, each tagged with its deck |
 | `POST` | `/study/review` | Grade one of **your** cards (again/hard/good/easy), reschedule it and log the outcome |
+| `DELETE` | `/study/decks/{id}` | Delete **your** deck with its cards and review log |
 
-Decks and grades are per student: the three deck endpoints need a bearer token,
-and another student's deck answers 404 rather than confirming it exists.
+Decks and grades are per student: every deck endpoint needs a bearer token, and
+another student's deck answers 404 rather than confirming it exists.
 `/study/techniques` stays public.
+
+A deck id is only returned by `/study/generate`, so `GET /study/decks` is how a
+client finds its decks again after a restart, and `GET /study/due` answers
+"what should I study today?" without any stored ids.
 
 ### Health
 
@@ -248,8 +255,20 @@ curl -X POST http://localhost:8000/study/generate \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"flashcards","topic":"Enzyme kinetics","count":12}'
 
-# what is due in that deck today (deck_id comes from the response above)
+# find your decks again after a restart
+curl http://localhost:8000/study/decks \
+  -H "Authorization: Bearer $TOKEN"
+
+# what is due in that deck today
 curl http://localhost:8000/study/decks/1/due \
+  -H "Authorization: Bearer $TOKEN"
+
+# everything due across every deck today
+curl http://localhost:8000/study/due \
+  -H "Authorization: Bearer $TOKEN"
+
+# delete a deck; its cards and review log go with it
+curl -X DELETE http://localhost:8000/study/decks/1 \
   -H "Authorization: Bearer $TOKEN"
 
 # grade a card: it is rescheduled and the outcome is logged
@@ -309,7 +328,7 @@ curl -X POST http://localhost:8000/study/generate \
 - Practice questions climb Bloom's taxonomy from remember to create
 - Video output is a shootable script (scenes, on-screen text, narration, cues), not a rendered file
 - `GET /study/techniques` exposes the knowledge base; `--study <kind> --topic <topic>` in the CLI
-- Flashcard decks are persisted per student, so `GET /study/decks/{id}/due` can answer "what should I review today?" for the deck's owner only
+- Flashcard decks are persisted per student: `GET /study/decks` lists them, and `/study/due` answers "what should I review today?" across all of them, for the owner only
 - `POST /study/review` grades a card, moves it along the interval ladder (1, 3, 7, 16, 35 days, stretched or shrunk by an ease factor) and stores every outcome: technique, session minutes, grade, resulting interval
 - That outcome log is the training data a personalised plan needs — nothing learns from it yet
 

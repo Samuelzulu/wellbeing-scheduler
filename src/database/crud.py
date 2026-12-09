@@ -263,6 +263,38 @@ def get_deck(db: Session, deck_id: int, user_id: int) -> Optional[StudyDeckORM]:
     )
 
 
+def get_decks(db: Session, user_id: int) -> List[StudyDeckORM]:
+    """Every deck of one student, newest first."""
+    return (
+        db.query(StudyDeckORM)
+        .filter(StudyDeckORM.user_id == user_id)
+        .order_by(StudyDeckORM.created_at.desc(), StudyDeckORM.id.desc())
+        .all()
+    )
+
+
+def get_due_cards_for_user(db: Session, user_id: int, on: date) -> List[StudyCardORM]:
+    """Cards due on or before `on` in any deck the student owns, soonest first."""
+    return (
+        db.query(StudyCardORM)
+        .join(StudyDeckORM)
+        .filter(StudyDeckORM.user_id == user_id, StudyCardORM.due_on <= on)
+        .order_by(StudyCardORM.due_on, StudyCardORM.deck_id, StudyCardORM.id)
+        .all()
+    )
+
+
+def delete_deck(db: Session, deck_id: int, user_id: int) -> bool:
+    """Remove a deck with its cards and their review log. False when it is not
+    the student's deck or does not exist."""
+    deck = get_deck(db, deck_id, user_id)
+    if not deck:
+        return False
+    db.delete(deck)
+    db.commit()
+    return True
+
+
 def get_due_cards(db: Session, deck_id: int, on: date) -> List[StudyCardORM]:
     """Cards in a deck due on or before `on`, soonest first."""
     return (

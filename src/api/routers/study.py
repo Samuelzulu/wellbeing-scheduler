@@ -4,7 +4,10 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ...database.crud import create_deck, get_deck, get_due_cards, record_review
+from ...database.crud import (
+    create_deck, delete_deck, get_deck, get_decks, get_due_cards,
+    get_due_cards_for_user, record_review,
+)
 from ...database.models import UserORM
 from ...database.session import get_db
 from ...models import StudyMaterial
@@ -13,8 +16,11 @@ from ..dependencies import get_current_user
 from ..schemas import (
     CardResponse,
     DeckDueResponse,
+    DeckSummaryResponse,
+    DueCardResponse,
     ReviewRequest,
     ReviewResponse,
+    StudyDueResponse,
     StudyRequest,
     TechniqueInfo,
 )
@@ -68,6 +74,58 @@ def generate(payload: StudyRequest, db: Session = Depends(get_db),
             card.id = row.id
 
     return material
+
+
+@router.get("/decks", response_model=List[DeckSummaryResponse])
+def list_decks(db: Session = Depends(get_db),
+               user: UserORM = Depends(get_current_user)) -> List[DeckSummaryResponse]:
+    """
+    Every deck you own, newest first, with its card count and how many cards are
+    due today.
+
+    A deck id only came back from /study/generate, so this is how a client finds
+    its decks again after a restart.
+    """
+    today = date.today()
+    return [
+        DeckSummaryResponse(
+            id=deck.id,
+            topic=deck.topic,
+            level=deck.level,
+            created_at=deck.created_at,
+            card_count=len(deck.cards),
+            due_count=sum(1 for card in deck.cards if card.due_on <= today),
+        )
+        for deck in get_decks(db, user.id)
+    ]
+
+
+@router.get("/due", response_model=StudyDueResponse)
+def due_everywhere(on: Optional[date] = None,
+                   db: Session = Depends(get_db),
+                   user: UserORM = Depends(get_current_user)) -> StudyDueResponse:
+    """
+    Every card due on or before `on` (default: today) in any of your decks,
+    soonest first, each one tagged with the deck it belongs to.
+
+    This answers "what should I study today?" without the client having to
+    remember deck ids.
+    """
+    day = on or date.today()
+    cards = get_due_cards_for_user(db, user.id, day)
+    return StudyDueResponse(
+        on=day,
+        cards=[DueCardResponse.from_card(card) for card in cards],
+    )
+
+
+@router.delete("/decks/{deck_id}", status_code=204)
+def remove(deck_id: int, db: Session = Depends(get_db),
+           user: UserORM = Depends(get_current_user)) -> None:
+    """Delete one of your decks with its cards and review log. Another student's
+    deck answers 404."""
+    if not delete_deck(db, deck_id, user.id):
+        raise HTTPException(status_code=404, detail="Deck not found")
 
 
 @router.get("/decks/{deck_id}/due", response_model=DeckDueResponse)

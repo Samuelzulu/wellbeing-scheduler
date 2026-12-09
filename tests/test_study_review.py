@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.api.schemas import CardResponse
 from src.database.models import StudyCardORM, StudyDeckORM, StudyReviewORM, UserORM
 from src.review import (
     DEFAULT_EASE,
@@ -308,6 +309,125 @@ class TestReviewEndpoint:
 
         assert payload["interval_days"] == 16
 
+# finding your decks again
+class TestListDecks:
+    def test_lists_a_generated_deck(self, client):
+        body = make_deck(client, count=3)
+
+        deck = client.get("/study/decks").json()[0]
+
+        assert deck["id"] == body["deck_id"]
+        assert deck["topic"] == "Enzymes"
+        assert deck["card_count"] == 3
+
+    def test_empty_for_a_new_student(self, client):
+        assert client.get("/study/decks").json() == []
+
+    def test_newest_deck_is_first(self, client):
+        first = make_deck(client, count=1)["deck_id"]
+        second = make_deck(client, count=1)["deck_id"]
+
+        ids = [deck["id"] for deck in client.get("/study/decks").json()]
+
+        assert ids == [second, first]
+
+    def test_counts_the_cards_due_today(self, client, db):
+        make_deck(client, count=2)
+        card = db.query(StudyCardORM).first()
+        card.due_on = TODAY  # a fresh deck starts tomorrow
+        db.commit()
+
+        assert client.get("/study/decks").json()[0]["due_count"] == 1
+
+    def test_requires_a_token(self, client):
+        client.headers.pop("Authorization", None)
+        assert client.get("/study/decks").status_code == 401
+
+
+# everything due, across decks
+class TestDueEverywhere:
+    def test_nothing_is_due_on_a_fresh_deck(self, client):
+        make_deck(client, count=2)
+        assert client.get("/study/due").json()["cards"] == []
+
+    def test_collects_cards_from_every_deck(self, client):
+        make_deck(client, count=1)
+        make_deck(client, count=2)
+        later = (TODAY + timedelta(days=30)).isoformat()
+
+        cards = client.get("/study/due", params={"on": later}).json()["cards"]
+
+        assert len(cards) == 3
+        deck_ids = {deck["id"] for deck in client.get("/study/decks").json()}
+        assert {card["deck_id"] for card in cards} == deck_ids
+
+    def test_names_the_deck_and_the_day(self, client):
+        body = make_deck(client, count=1)
+        later = (TODAY + timedelta(days=30)).isoformat()
+
+        payload = client.get("/study/due", params={"on": later}).json()
+
+        assert payload["on"] == later
+        assert payload["cards"][0]["deck_id"] == body["deck_id"]
+        assert payload["cards"][0]["topic"] == "Enzymes"
+
+    def test_soonest_card_is_first(self, client):
+        make_deck(client, count=2)  # due today+1 and today+3
+        later = (TODAY + timedelta(days=30)).isoformat()
+
+        due_dates = [c["due_on"] for c in
+                     client.get("/study/due", params={"on": later}).json()["cards"]]
+
+        assert due_dates == sorted(due_dates)
+
+    def test_carries_every_card_field(self, client):
+        make_deck(client, count=1)
+        later = (TODAY + timedelta(days=30)).isoformat()
+
+        card = client.get("/study/due", params={"on": later}).json()["cards"][0]
+
+        assert set(card) == set(CardResponse.model_fields) | {"deck_id", "topic"}
+
+    def test_requires_a_token(self, client):
+        client.headers.pop("Authorization", None)
+        assert client.get("/study/due").status_code == 401
+
+
+# deleting a deck
+class TestDeleteDeck:
+    def test_delete_returns_204(self, client):
+        body = make_deck(client, count=1)
+        assert client.delete(f"/study/decks/{body['deck_id']}").status_code == 204
+
+    def test_deleted_deck_leaves_the_list(self, client):
+        body = make_deck(client, count=1)
+        client.delete(f"/study/decks/{body['deck_id']}")
+        assert client.get("/study/decks").json() == []
+
+    def test_its_cards_go_too(self, client, db):
+        body = make_deck(client, count=3)
+        client.delete(f"/study/decks/{body['deck_id']}")
+        assert db.query(StudyCardORM).count() == 0
+
+    def test_its_review_log_goes_too(self, client, db):
+        body = make_deck(client, count=1)
+        client.post("/study/review",
+                    json={"card_id": body["cards"][0]["id"], "grade": "good"})
+        assert db.query(StudyReviewORM).count() == 1
+
+        client.delete(f"/study/decks/{body['deck_id']}")
+
+        assert db.query(StudyReviewORM).count() == 0
+
+    def test_unknown_deck_returns_404(self, client):
+        assert client.delete("/study/decks/999").status_code == 404
+
+    def test_requires_a_token(self, client):
+        body = make_deck(client, count=1)
+        client.headers.pop("Authorization", None)
+        assert client.delete(f"/study/decks/{body['deck_id']}").status_code == 401
+
+
 # ownership
 class TestOwnership:
     def test_the_deck_belongs_to_the_signed_in_student(self, client, db):
@@ -341,6 +461,7 @@ class TestOwnership:
         client.headers.pop("Authorization", None)
         assert client.get("/study/techniques").status_code == 200
 
+
     def test_another_student_cannot_see_the_deck(self, client):
         body = make_deck(client, count=1)
         _sign_in_as(client, "other@example.com")
@@ -357,6 +478,28 @@ class TestOwnership:
 
         assert response.status_code == 404
         assert db.query(StudyReviewORM).count() == 0
+
+    def test_the_deck_list_shows_only_my_decks(self, client):
+        make_deck(client, count=1)
+        _sign_in_as(client, "other@example.com")
+
+        assert client.get("/study/decks").json() == []
+
+    def test_due_finds_nothing_in_another_students_decks(self, client):
+        make_deck(client, count=2)
+        _sign_in_as(client, "other@example.com")
+        later = (TODAY + timedelta(days=30)).isoformat()
+
+        cards = client.get("/study/due", params={"on": later}).json()["cards"]
+
+        assert cards == []
+
+    def test_another_student_cannot_delete_the_deck(self, client, db):
+        body = make_deck(client, count=1)
+        _sign_in_as(client, "other@example.com")
+
+        assert client.delete(f"/study/decks/{body['deck_id']}").status_code == 404
+        assert db.query(StudyDeckORM).count() == 1
 
     def test_unknown_card_returns_404(self, client):
         response = client.post("/study/review",

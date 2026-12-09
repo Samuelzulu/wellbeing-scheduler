@@ -1,5 +1,5 @@
 from datetime import date, datetime, time
-from typing import Optional, List, Dict, Literal
+from typing import Any, Optional, List, Dict, Literal
 from pydantic import BaseModel, field_validator, ConfigDict
 
 
@@ -284,3 +284,38 @@ class DeckDueResponse(BaseModel):
     topic: str
     on: date
     cards: List[CardResponse]
+
+
+class DeckSummaryResponse(BaseModel):
+    """One deck in a student's own list."""
+
+    id: int
+    topic: str
+    level: Optional[str]
+    created_at: date
+    card_count: int
+    due_count: int  # due today
+
+
+class DueCardResponse(CardResponse):
+    """A due card plus the deck it came from, for the all-decks view."""
+
+    deck_id: int
+    topic: str
+
+    @classmethod
+    def from_card(cls, card: Any) -> "DueCardResponse":
+        """Build from a persisted card. The card fields come from CardResponse,
+        so a field added there appears here without a second edit."""
+        return cls(
+            **CardResponse.model_validate(card).model_dump(),
+            deck_id=card.deck_id,
+            topic=card.deck.topic,
+        )
+
+
+class StudyDueResponse(BaseModel):
+    """Everything due on or before a day, across every deck a student owns."""
+
+    on: date
+    cards: List[DueCardResponse]
