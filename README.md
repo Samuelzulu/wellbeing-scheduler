@@ -15,7 +15,7 @@ by Claude that explains your schedule and suggests improvements conversationally
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
 - Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
-- Pytest (314 tests)
+- Pytest (319 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -63,6 +63,7 @@ proj1/
 │   ├── test_study.py          # 61 study assistant tests (mocked API calls)
 │   ├── test_study_review.py   # 60 review-loop tests (persistence, due cards, grading, listing, deleting)
 │   ├── test_study_ui.py       # 2 tests that the one-page UI is served and calls the deck routes
+│   ├── test_auth_me.py        # 5 tests for GET /auth/me (own row, 401 without a token)
 │   └── test_api_ownership.py  # 26 tests that rows stay with the student who owns them
 ├── alembic.ini
 ├── scheduler.db           # SQLite database (local, auto-created on first run, not committed)
@@ -148,6 +149,14 @@ PYTHONPATH=. pytest tests/ -v
 > endpoints need `Authorization: Bearer <token>`, and another student's row
 > answers 404 rather than confirming it exists.
 
+### Auth
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/auth/register` | Create an account and get a token |
+| `POST` | `/auth/login` | Sign in and get a token |
+| `GET` | `/auth/me` | The signed-in student (`id`, `email`, `created_at`); 401 without a token |
+
 ### Tasks
 
 | Method | Endpoint | Description |
@@ -217,6 +226,10 @@ TOKEN=$(curl -s -X POST http://localhost:8000/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"you@example.com","password":"your-password"}' \
   | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+# who does this token belong to?
+curl http://localhost:8000/auth/me \
+  -H "Authorization: Bearer $TOKEN"
 
 # add a task
 curl -X POST http://localhost:8000/tasks/ \
