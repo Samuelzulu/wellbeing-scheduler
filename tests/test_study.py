@@ -379,8 +379,9 @@ class TestStudyAPI:
         assert len(response.json()["questions"]) == 2
 
     def test_missing_api_key_returns_503(self, client):
-        with patch.dict(os.environ, {}, clear=True):
-            os.environ.pop("ANTHROPIC_API_KEY", None)
+        # keep the signing key: an empty environment would break the token
+        env = {"SECRET_KEY": os.environ["SECRET_KEY"]}
+        with patch.dict(os.environ, env, clear=True):
             response = client.post("/study/generate",
                                    json={"kind": "notes", "topic": "Enzymes"})
         assert response.status_code == 503

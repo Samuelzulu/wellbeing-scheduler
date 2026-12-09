@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from ..auth import secret_key
 from ..database.session import init_db
 from .routers import tasks, events, plans, mentor, auth, imports, study
 
@@ -10,6 +11,9 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    # fail here, not on the first login, when the signing key is missing
+    secret_key()
+
     app = FastAPI(
         title="Student Well-Being Scheduler",
         description="Generate and persist balanced weekly schedules.",

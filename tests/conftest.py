@@ -1,7 +1,12 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+
+# the app refuses to start without a signing key, so give the suite its own
+os.environ.setdefault("SECRET_KEY", "test-only-signing-key")
 
 from src.database.models import Base
 from src.database.session import get_db

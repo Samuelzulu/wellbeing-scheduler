@@ -15,7 +15,7 @@ by Claude that explains your schedule and suggests improvements conversationally
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
 - Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
-- Pytest (288 tests)
+- Pytest (292 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -84,19 +84,30 @@ source .venv/bin/activate     # Mac / Linux
 pip install -r requirements.txt
 ```
 
-### 3. Set your Anthropic API key (required for AI mentor)
+### 3. Set the token signing key (the app will not start without it)
+
+```bash
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+```
+
+Every access token is signed with this key, and a token says which student it
+belongs to. If anyone else knows the key, they can make a token for any account.
+The app now refuses to start when the key is missing. Keep it out of git and do
+not reuse it between machines.
+
+### 4. Set your Anthropic API key (required for AI mentor)
 
 ```bash
 export ANTHROPIC_API_KEY=your_key_here
 ```
 
-### 4. Run database migrations
+### 5. Run database migrations
 
 ```bash
 alembic upgrade head
 ```
 
-### 5. Start the API server
+### 6. Start the API server
 
 ```bash
 PYTHONPATH=. uvicorn src.api.main:app --reload
@@ -105,7 +116,7 @@ PYTHONPATH=. uvicorn src.api.main:app --reload
 API live at `http://127.0.0.1:8000`  
 Swagger UI at `http://127.0.0.1:8000/docs`
 
-### 6. Or use the CLI
+### 7. Or use the CLI
 
 ```bash
 # generate a schedule and print it
