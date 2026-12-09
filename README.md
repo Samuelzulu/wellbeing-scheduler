@@ -80,7 +80,7 @@ source .venv/bin/activate     # Mac / Linux
 ### 2. Install dependencies
 
 ```bash
-pip install pydantic sqlalchemy alembic fastapi uvicorn httpx typer pytest anthropic
+pip install -r requirements.txt
 ```
 
 ### 3. Set your Anthropic API key (required for AI mentor)
