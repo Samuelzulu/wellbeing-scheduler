@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from ...database.session import get_db
 from ...database.crud import create_plan, get_plan, get_all_plans
-from ...database.models import TaskORM, EventORM
+from ...database.models import TaskORM, EventORM, UserORM
+from ..dependencies import get_current_user
 from ...models import (
     Task as TaskPydantic,
     Event as EventPydantic,
@@ -47,9 +48,10 @@ def _orm_event_to_pydantic(e: EventORM) -> EventPydantic:
 
 @router.post("/generate", response_model=PlanResponse,
              status_code=status.HTTP_201_CREATED)
-def generate(payload: PlanRequest, db: Session = Depends(get_db)) -> PlanResponse:
+def generate(payload: PlanRequest, db: Session = Depends(get_db),
+             user: UserORM = Depends(get_current_user)) -> PlanResponse:
     """
-    Generate a weekly plan using all tasks and events currently in the database,
+    Generate a weekly plan from the signed-in student's own tasks and events,
     then persist and return the result.
     """
     goals = WellnessGoal(
@@ -65,9 +67,9 @@ def generate(payload: PlanRequest, db: Session = Depends(get_db)) -> PlanRespons
         break_minutes=payload.break_minutes,
     )
 
-    # load tasks and events from DB, convert to Pydantic for the engine
-    db_tasks = db.query(TaskORM).all()
-    db_events = db.query(EventORM).all()
+    # load this student's tasks and events, convert to Pydantic for the engine
+    db_tasks = db.query(TaskORM).filter(TaskORM.user_id == user.id).all()
+    db_events = db.query(EventORM).filter(EventORM.user_id == user.id).all()
     tasks = [_orm_task_to_pydantic(t) for t in db_tasks]
     events = [_orm_event_to_pydantic(e) for e in db_events]
 
@@ -89,18 +91,23 @@ def generate(payload: PlanRequest, db: Session = Depends(get_db)) -> PlanRespons
     today = date.today()
     week_start = today + timedelta(days=(7 - today.weekday()) % 7)
 
-    plan = create_plan(db, week_start=week_start, weekly_balance_score=balance_score, blocks=flat_blocks)
+    plan = create_plan(db, week_start=week_start, weekly_balance_score=balance_score,
+                       blocks=flat_blocks, user_id=user.id)
     return plan
 
 
 @router.get("/", response_model=List[PlanSummaryResponse])
-def list_all(db: Session = Depends(get_db)) -> List[PlanSummaryResponse]:
-    return get_all_plans(db)
+def list_all(db: Session = Depends(get_db),
+             user: UserORM = Depends(get_current_user)) -> List[PlanSummaryResponse]:
+    """Every plan of the signed-in student, newest first."""
+    return get_all_plans(db, user.id)
 
 
 @router.get("/{plan_id}", response_model=PlanResponse)
-def retrieve(plan_id: int, db: Session = Depends(get_db)) -> PlanResponse:
-    plan = get_plan(db, plan_id)
+def retrieve(plan_id: int, db: Session = Depends(get_db),
+             user: UserORM = Depends(get_current_user)) -> PlanResponse:
+    """One of your plans. Another student's plan answers 404."""
+    plan = get_plan(db, plan_id, user.id)
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
     return plan

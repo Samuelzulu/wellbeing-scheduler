@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from ...database.session import get_db
 from ...database.crud import get_plan, get_all_plans
-from ...database.models import PlanBlockORM
+from ...database.models import PlanBlockORM, UserORM
+from ..dependencies import get_current_user
 from ...models import Preferences
 from ...mentor import ask_mentor
 from ..schemas import MentorRequest, MentorResponse, ConversationMessage
@@ -43,19 +44,20 @@ def _default_prefs() -> Preferences:
 
 
 @router.post("/advice", response_model=MentorResponse)
-def get_advice(payload: MentorRequest, db: Session = Depends(get_db)) -> MentorResponse:
+def get_advice(payload: MentorRequest, db: Session = Depends(get_db),
+               user: UserORM = Depends(get_current_user)) -> MentorResponse:
     """
-    Ask the AI mentor a question about a saved plan.
-    If plan_id is omitted, uses the most recently created plan.
+    Ask the AI mentor a question about one of your saved plans.
+    If plan_id is omitted, uses your most recently created plan.
     Accepts optional conversation_history for multi-turn conversations.
     """
     # resolve which plan to use
     if payload.plan_id is not None:
-        plan = get_plan(db, payload.plan_id)
+        plan = get_plan(db, payload.plan_id, user.id)
         if not plan:
             raise HTTPException(status_code=404, detail="Plan not found")
     else:
-        all_plans = get_all_plans(db)
+        all_plans = get_all_plans(db, user.id)
         if not all_plans:
             raise HTTPException(
                 status_code=404,

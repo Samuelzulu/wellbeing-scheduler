@@ -50,6 +50,16 @@ def client(db):
         yield c
 
 
+def sign_in(client, email: str = "student@example.com") -> str:
+    """Register a student and put their token on the client. Returns the token."""
+    response = client.post("/auth/register",
+                           json={"email": email, "password": "password123"})
+    assert response.status_code == 201, response.text
+    token = response.json()["access_token"]
+    client.headers["Authorization"] = f"Bearer {token}"
+    return token
+
+
 # reusable payload factories
 def task_payload(**overrides) -> dict:
     base = {

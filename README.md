@@ -15,7 +15,7 @@ by Claude that explains your schedule and suggests improvements conversationally
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
 - Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
-- Pytest (262 tests)
+- Pytest (288 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -59,7 +59,8 @@ proj1/
 │   ├── test_api_plans.py      # 19 plans API tests
 │   ├── test_mentor.py         # 21 mentor tests (mocked API calls)
 │   ├── test_study.py          # 61 study assistant tests (mocked API calls)
-│   └── test_study_review.py   # 40 review-loop tests (persistence, due cards, grading)
+│   ├── test_study_review.py   # 40 review-loop tests (persistence, due cards, grading)
+│   └── test_api_ownership.py  # 26 tests that rows stay with the student who owns them
 ├── alembic.ini
 ├── scheduler.db           # SQLite database (local, auto-created on first run, not committed)
 └── README.md
@@ -127,6 +128,10 @@ PYTHONPATH=. pytest tests/ -v
 
 ## 🌐 API Endpoints
 
+> Tasks, events, plans and mentor advice belong to the signed-in student. Those
+> endpoints need `Authorization: Bearer <token>`, and another student's row
+> answers 404 rather than confirming it exists.
+
 ### Tasks
 
 | Method | Endpoint | Description |
@@ -184,29 +189,40 @@ and another student's deck answers 404 rather than confirming it exists.
 ## 📋 Example Usage
 
 ```bash
+# tasks, events and plans belong to a student, so log in first
+TOKEN=$(curl -s -X POST http://localhost:8000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"your-password"}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
 # add a task
 curl -X POST http://localhost:8000/tasks/ \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"title":"COMP 232 Quiz","estimated_minutes":120,"priority":5,"due_date":"2099-01-01"}'
 
 # add a fixed event
 curl -X POST http://localhost:8000/events/ \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"name":"Lecture","date":"2026-05-05","start_time":"09:00:00","end_time":"10:00:00","category":"class"}'
 
-# generate a weekly plan
+# generate a weekly plan from your own tasks and events
 curl -X POST http://localhost:8000/plans/generate \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"sleep":7.5,"workouts":4,"meals":3,"block_minutes":60,"break_minutes":15}'
 
 # ask the AI mentor about the plan
 curl -X POST http://localhost:8000/mentor/advice \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"question":"How balanced is my schedule this week?"}'
 
 # follow-up question (multi-turn)
 curl -X POST http://localhost:8000/mentor/advice \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{
     "question": "Can you move my workouts to mornings?",
     "conversation_history": [
@@ -214,12 +230,6 @@ curl -X POST http://localhost:8000/mentor/advice \
       {"role": "assistant", "content": "Your schedule looks good overall..."}
     ]
   }'
-
-# study decks belong to a student, so log in first
-TOKEN=$(curl -s -X POST http://localhost:8000/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"your-password"}' \
-  | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
 
 # generate flashcards for a topic — the deck is stored and comes back with ids
 curl -X POST http://localhost:8000/study/generate \
@@ -275,7 +285,8 @@ curl -X POST http://localhost:8000/study/generate \
 
 **API + persistence (V2)**
 - Full CRUD for tasks and events via REST API
-- Plans generated from live DB data and persisted with all blocks
+- Tasks, events and plans are per student: every row belongs to the signed-in account, and another student's row answers 404
+- Plans generated from the student's own tasks and events and persisted with all blocks
 - In-memory SQLite for isolated test runs
 - Swagger UI at `/docs` for interactive exploration
 

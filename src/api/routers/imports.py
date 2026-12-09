@@ -165,6 +165,7 @@ def import_tasks(
             estimated_minutes=clean["estimated_minutes"],
             priority=clean["priority"],
             due_date=clean["due_date"],
+            user_id=current_user.id,
             course=clean["course"],
             notes=clean["notes"],
         )
@@ -213,6 +214,7 @@ def import_events(
             date=clean["date"],
             start_time=clean["start_time"],
             end_time=clean["end_time"],
+            user_id=current_user.id,
             category=clean["category"],
         )
         created.append({"id": event.id, "name": event.name})

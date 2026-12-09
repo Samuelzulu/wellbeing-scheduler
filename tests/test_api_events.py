@@ -1,5 +1,12 @@
 import pytest
-from conftest import event_payload
+from conftest import event_payload, sign_in
+
+
+@pytest.fixture(autouse=True)
+def signed_in(client):
+    """An event belongs to a student, so every test here acts as one."""
+    sign_in(client)
+    return client
 
 
 class TestCreateEvent:

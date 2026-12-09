@@ -1,5 +1,12 @@
 import pytest
-from conftest import task_payload
+from conftest import task_payload, sign_in
+
+
+@pytest.fixture(autouse=True)
+def signed_in(client):
+    """A task belongs to a student, so every test here acts as one."""
+    sign_in(client)
+    return client
 
 
 class TestCreateTask:

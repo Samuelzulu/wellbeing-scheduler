@@ -11,12 +11,15 @@ from ..review import DEFAULT_EASE, next_schedule, steps_for_dates
 
 # Tasks
 
-def create_task(db: Session, title: str, estimated_minutes: int, priority: int, due_date: date, course: Optional[str] = None, notes: Optional[str] = None) -> TaskORM:
+def create_task(db: Session, title: str, estimated_minutes: int, priority: int,
+                due_date: date, user_id: int, course: Optional[str] = None,
+                notes: Optional[str] = None) -> TaskORM:
     task = TaskORM(
         title=title,
         estimated_minutes=estimated_minutes,
         priority=priority,
         due_date=due_date,
+        user_id=user_id,
         course=course,
         notes=notes,
     )
@@ -26,16 +29,22 @@ def create_task(db: Session, title: str, estimated_minutes: int, priority: int, 
     return task
 
 
-def get_task(db: Session, task_id: int) -> Optional[TaskORM]:
-    return db.query(TaskORM).filter(TaskORM.id == task_id).first()
+def get_task(db: Session, task_id: int, user_id: int) -> Optional[TaskORM]:
+    """One task owned by `user_id`, or None. Another student's task looks like
+    a task that does not exist, so its existence does not leak."""
+    return (
+        db.query(TaskORM)
+        .filter(TaskORM.id == task_id, TaskORM.user_id == user_id)
+        .first()
+    )
 
 
-def get_all_tasks(db: Session) -> List[TaskORM]:
-    return db.query(TaskORM).all()
+def get_all_tasks(db: Session, user_id: int) -> List[TaskORM]:
+    return db.query(TaskORM).filter(TaskORM.user_id == user_id).all()
 
 
-def update_task(db: Session, task_id: int, **kwargs) -> Optional[TaskORM]:
-    task = get_task(db, task_id)
+def update_task(db: Session, task_id: int, user_id: int, **kwargs) -> Optional[TaskORM]:
+    task = get_task(db, task_id, user_id)
     if not task:
         return None
     for key, value in kwargs.items():
@@ -46,8 +55,8 @@ def update_task(db: Session, task_id: int, **kwargs) -> Optional[TaskORM]:
     return task
 
 
-def delete_task(db: Session, task_id: int) -> bool:
-    task = get_task(db, task_id)
+def delete_task(db: Session, task_id: int, user_id: int) -> bool:
+    task = get_task(db, task_id, user_id)
     if not task:
         return False
     db.delete(task)
@@ -58,12 +67,13 @@ def delete_task(db: Session, task_id: int) -> bool:
 # Events
 
 def create_event(db: Session, name: str, date: date, start_time, end_time,
-                 category: Optional[str] = None) -> EventORM:
+                 user_id: int, category: Optional[str] = None) -> EventORM:
     event = EventORM(
         name=name,
         date=date,
         start_time=start_time,
         end_time=end_time,
+        user_id=user_id,
         category=category,
     )
     db.add(event)
@@ -72,16 +82,21 @@ def create_event(db: Session, name: str, date: date, start_time, end_time,
     return event
 
 
-def get_event(db: Session, event_id: int) -> Optional[EventORM]:
-    return db.query(EventORM).filter(EventORM.id == event_id).first()
+def get_event(db: Session, event_id: int, user_id: int) -> Optional[EventORM]:
+    """One event owned by `user_id`, or None."""
+    return (
+        db.query(EventORM)
+        .filter(EventORM.id == event_id, EventORM.user_id == user_id)
+        .first()
+    )
 
 
-def get_all_events(db: Session) -> List[EventORM]:
-    return db.query(EventORM).all()
+def get_all_events(db: Session, user_id: int) -> List[EventORM]:
+    return db.query(EventORM).filter(EventORM.user_id == user_id).all()
 
 
-def delete_event(db: Session, event_id: int) -> bool:
-    event = get_event(db, event_id)
+def delete_event(db: Session, event_id: int, user_id: int) -> bool:
+    event = get_event(db, event_id, user_id)
     if not event:
         return False
     db.delete(event)
@@ -129,15 +144,17 @@ def get_latest_preferences(db: Session) -> Optional[PreferencesORM]:
 
 # Plans
 
-def create_plan(db: Session, week_start: date, weekly_balance_score: Optional[float], blocks: List[dict]) -> PlanORM:
+def create_plan(db: Session, week_start: date, weekly_balance_score: Optional[float],
+                blocks: List[dict], user_id: int) -> PlanORM:
     """
-    Persist a generated plan. `blocks` is the list of block dicts from the engine,
-    each with keys: day, start, end, category.
+    Persist a generated plan for the student who owns it. `blocks` is the list of
+    block dicts from the engine, each with keys: day, start, end, category.
     """
     plan = PlanORM(
         created_at=date.today(),
         week_start=week_start,
         weekly_balance_score=weekly_balance_score,
+        user_id=user_id,
     )
     db.add(plan)
     db.flush()  # get plan.id before adding blocks
@@ -156,12 +173,22 @@ def create_plan(db: Session, week_start: date, weekly_balance_score: Optional[fl
     return plan
 
 
-def get_plan(db: Session, plan_id: int) -> Optional[PlanORM]:
-    return db.query(PlanORM).filter(PlanORM.id == plan_id).first()
+def get_plan(db: Session, plan_id: int, user_id: int) -> Optional[PlanORM]:
+    """One plan owned by `user_id`, or None."""
+    return (
+        db.query(PlanORM)
+        .filter(PlanORM.id == plan_id, PlanORM.user_id == user_id)
+        .first()
+    )
 
 
-def get_all_plans(db: Session) -> List[PlanORM]:
-    return db.query(PlanORM).order_by(PlanORM.created_at.desc()).all()
+def get_all_plans(db: Session, user_id: int) -> List[PlanORM]:
+    return (
+        db.query(PlanORM)
+        .filter(PlanORM.user_id == user_id)
+        .order_by(PlanORM.created_at.desc())
+        .all()
+    )
 
 # Users
 def create_user(db: Session, email: str, hashed_password: str) -> "UserORM":
