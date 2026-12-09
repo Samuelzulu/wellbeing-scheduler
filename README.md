@@ -61,7 +61,7 @@ proj1/
 │   ├── test_study.py          # 61 study assistant tests (mocked API calls)
 │   └── test_study_review.py   # 40 review-loop tests (persistence, due cards, grading)
 ├── alembic.ini
-├── scheduler.db           # SQLite database (auto-created on first run)
+├── scheduler.db           # SQLite database (local, auto-created on first run, not committed)
 └── README.md
 ```
 

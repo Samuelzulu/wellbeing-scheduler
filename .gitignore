@@ -1,7 +1,8 @@
 .venv/
 .env
 *.env
-scheduler.db._*
+scheduler.db*
+sample_tasks.json
 .DS_Store
 ._*
 __pycache__/
