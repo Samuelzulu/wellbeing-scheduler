@@ -70,6 +70,9 @@
   .decks li:first-child { border-top: 0; }
   .decks .name { font-weight: 600; }
   .decks .meta { color: var(--muted); font-size: .875rem; }
+  .decks button { padding: 4px 10px; font-size: .85rem; }
+  button.danger { color: var(--bad); border-color: #f0c9c0; }
+  button.danger:hover { border-color: var(--bad); }
   .card { border-top: 1px solid var(--line); padding: 16px 0; }
   .card:first-of-type { border-top: 0; padding-top: 0; }
   .card .topic { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
@@ -184,11 +187,26 @@ function renderDecks(decks) {
     const item = document.createElement("li");
     const due = deck.due_count === 1 ? "1 due today" : deck.due_count + " due today";
     const cards = deck.card_count === 1 ? "1 card" : deck.card_count + " cards";
-    item.innerHTML =
-      '<span><span class="name">' + escapeText(deck.topic) + "</span>" +
-      (deck.level ? ' <span class="meta">(' + escapeText(deck.level) + ")</span>" : "") +
-      "</span>" +
-      '<span class="meta">' + cards + " · " + due + "</span>";
+
+    const label = document.createElement("span");
+    label.innerHTML =
+      '<span class="name">' + escapeText(deck.topic) + "</span>" +
+      (deck.level ? ' <span class="meta">(' + escapeText(deck.level) + ")</span>" : "");
+
+    const side = document.createElement("span");
+    side.className = "row";
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = cards + " · " + due;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "danger";
+    remove.textContent = "Delete";
+    remove.setAttribute("aria-label", "Delete deck " + deck.topic);
+    remove.addEventListener("click", () => deleteDeck(deck, remove));
+    side.append(meta, remove);
+
+    item.append(label, side);
     list.appendChild(item);
   }
 }
@@ -225,6 +243,22 @@ function renderDue(payload) {
       button.addEventListener("click", () => grade(card, button.dataset.grade, block));
     }
     box.appendChild(block);
+  }
+}
+
+async function deleteDeck(deck, button) {
+  const ok = window.confirm(
+    'Delete "' + deck.topic + '" with its cards and review history? This cannot be undone.'
+  );
+  if (!ok) return;
+  button.disabled = true;
+  try {
+    await api("/study/decks/" + deck.id, { method: "DELETE" });
+    say("decks-msg", 'Deleted the deck "' + deck.topic + '".', "ok");
+    await load();
+  } catch (error) {
+    say("decks-msg", error.message, "error");
+    button.disabled = false;
   }
 }
 
