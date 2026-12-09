@@ -15,7 +15,7 @@ by Claude that explains your schedule and suggests improvements conversationally
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
 - Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
-- Pytest (312 tests)
+- Pytest (314 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -41,7 +41,9 @@ proj1/
 │   │   └── crud.py        # CRUD helpers for all entities
 │   └── api/
 │       ├── schemas.py     # Pydantic request/response schemas
-│       ├── main.py        # FastAPI app factory
+│       ├── main.py        # FastAPI app factory, serves the study page at /
+│       ├── static/
+│       │   └── study.html # One-page study UI — sign in, decks, due today, grade
 │       └── routers/
 │           ├── tasks.py   # GET, POST, PATCH, DELETE /tasks
 │           ├── events.py  # GET, POST, DELETE /events
@@ -60,6 +62,7 @@ proj1/
 │   ├── test_mentor.py         # 21 mentor tests (mocked API calls)
 │   ├── test_study.py          # 61 study assistant tests (mocked API calls)
 │   ├── test_study_review.py   # 60 review-loop tests (persistence, due cards, grading, listing, deleting)
+│   ├── test_study_ui.py       # 2 tests that the one-page UI is served and calls the deck routes
 │   └── test_api_ownership.py  # 26 tests that rows stay with the student who owns them
 ├── alembic.ini
 ├── scheduler.db           # SQLite database (local, auto-created on first run, not committed)
@@ -114,7 +117,9 @@ PYTHONPATH=. uvicorn src.api.main:app --reload
 ```
 
 API live at `http://127.0.0.1:8000`  
-Swagger UI at `http://127.0.0.1:8000/docs`
+Swagger UI at `http://127.0.0.1:8000/docs`  
+Study page at `http://127.0.0.1:8000/` — sign in with your email and password,
+see your decks, see what is due today and grade a card
 
 ### 7. Or use the CLI
 

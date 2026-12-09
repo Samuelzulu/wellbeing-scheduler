@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study — my decks and what is due</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1b1f24;
+    --muted: #5b6470;
+    --line: #e2e6ec;
+    --accent: #2f6fed;
+    --good: #1f8a54;
+    --bad: #b2432f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 16px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 10px 0 4px; }
+  input {
+    width: 100%;
+    padding: 9px 11px;
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+  }
+  button {
+    font: inherit;
+    padding: 9px 16px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.06); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grades button { min-width: 84px; }
+  .grades .again { color: var(--bad); border-color: #f0c9c0; }
+  .grades .easy { color: var(--good); border-color: #bfe3cd; }
+  .decks { list-style: none; margin: 0; padding: 0; }
+  .decks li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .decks li:first-child { border-top: 0; }
+  .decks .name { font-weight: 600; }
+  .decks .meta { color: var(--muted); font-size: .875rem; }
+  .card { border-top: 1px solid var(--line); padding: 16px 0; }
+  .card:first-of-type { border-top: 0; padding-top: 0; }
+  .card .topic { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .card .front { font-size: 1.05rem; font-weight: 600; margin: 6px 0; }
+  .card .back { color: var(--muted); margin: 6px 0 12px; }
+  .empty { color: var(--muted); }
+  .msg { margin-top: 12px; font-size: .9rem; }
+  .msg.error { color: var(--bad); }
+  .msg.ok { color: var(--good); }
+  .hidden { display: none !important; }
+  .topbar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .who { color: var(--muted); font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Study</h1>
+  <p class="sub">Your flashcard decks and what is due today.</p>
+
+  <section id="login-panel" class="panel">
+    <h2>Sign in</h2>
+    <form id="login-form">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" type="submit">Sign in</button>
+      </div>
+    </form>
+    <p id="login-msg" class="msg error hidden"></p>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="topbar" style="margin-bottom:16px">
+      <span id="who" class="who"></span>
+      <button id="signout" type="button">Sign out</button>
+    </div>
+
+    <section class="panel">
+      <h2>Due today</h2>
+      <div id="due"></div>
+      <p id="due-msg" class="msg hidden"></p>
+    </section>
+
+    <section class="panel">
+      <h2>My decks</h2>
+      <ul id="decks" class="decks"></ul>
+      <p id="decks-msg" class="msg hidden"></p>
+    </section>
+  </section>
+</main>
+
+<script>
+const TOKEN_KEY = "study_token";
+const EMAIL_KEY = "study_email";
+
+const $ = (id) => document.getElementById(id);
+
+function token() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+function show(id, visible) {
+  $(id).classList.toggle("hidden", !visible);
+}
+
+function say(id, text, kind) {
+  const el = $(id);
+  el.textContent = text || "";
+  el.className = "msg" + (kind ? " " + kind : "");
+  el.classList.toggle("hidden", !text);
+}
+
+async function api(path, options) {
+  const response = await fetch(path, Object.assign({}, options, {
+    headers: Object.assign(
+      { "Content-Type": "application/json" },
+      token() ? { "Authorization": "Bearer " + token() } : {}
+    ),
+  }));
+  if (response.status === 401 && token()) {
+    stop();
+    throw new Error("Your session ended. Please sign in again.");
+  }
+  if (!response.ok) {
+    let detail = "Request failed (" + response.status + ").";
+    try {
+      const body = await response.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch (e) { /* keep the plain message */ }
+    throw new Error(detail);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function escapeText(value) {
+  const div = document.createElement("div");
+  div.textContent = value == null ? "" : value;
+  return div.innerHTML;
+}
+
+function renderDecks(decks) {
+  const list = $("decks");
+  list.innerHTML = "";
+  if (!decks.length) {
+    list.innerHTML = '<li class="empty">No decks yet. Generate a flashcard deck to see it here.</li>';
+    return;
+  }
+  for (const deck of decks) {
+    const item = document.createElement("li");
+    const due = deck.due_count === 1 ? "1 due today" : deck.due_count + " due today";
+    const cards = deck.card_count === 1 ? "1 card" : deck.card_count + " cards";
+    item.innerHTML =
+      '<span><span class="name">' + escapeText(deck.topic) + "</span>" +
+      (deck.level ? ' <span class="meta">(' + escapeText(deck.level) + ")</span>" : "") +
+      "</span>" +
+      '<span class="meta">' + cards + " · " + due + "</span>";
+    list.appendChild(item);
+  }
+}
+
+function renderDue(payload) {
+  const box = $("due");
+  box.innerHTML = "";
+  const cards = payload.cards || [];
+  if (!cards.length) {
+    box.innerHTML = '<p class="empty">Nothing is due today. Come back tomorrow.</p>';
+    return;
+  }
+  for (const card of cards) {
+    const block = document.createElement("div");
+    block.className = "card";
+    block.innerHTML =
+      '<div class="topic">' + escapeText(card.topic) + "</div>" +
+      '<div class="front">' + escapeText(card.front) + "</div>" +
+      '<div class="back hidden">' + escapeText(card.back) + "</div>" +
+      '<div class="row" style="margin-top:10px">' +
+      '<button type="button" data-act="reveal">Show answer</button>' +
+      '<span class="grades row hidden">' +
+      '<button type="button" class="again" data-grade="again">Again</button>' +
+      '<button type="button" class="hard" data-grade="hard">Hard</button>' +
+      '<button type="button" class="good" data-grade="good">Good</button>' +
+      '<button type="button" class="easy" data-grade="easy">Easy</button>' +
+      "</span></div>";
+    block.querySelector('[data-act="reveal"]').addEventListener("click", (event) => {
+      block.querySelector(".back").classList.remove("hidden");
+      block.querySelector(".grades").classList.remove("hidden");
+      event.currentTarget.classList.add("hidden");
+    });
+    for (const button of block.querySelectorAll("[data-grade]")) {
+      button.addEventListener("click", () => grade(card, button.dataset.grade, block));
+    }
+    box.appendChild(block);
+  }
+}
+
+async function grade(card, value, block) {
+  for (const button of block.querySelectorAll("button")) button.disabled = true;
+  try {
+    const result = await api("/study/review", {
+      method: "POST",
+      body: JSON.stringify({ card_id: card.id, grade: value }),
+    });
+    block.remove();
+    say("due-msg", "Graded \"" + card.front + "\" as " + value +
+      ". Next review in " + result.interval_days + " day(s), on " + result.due_on + ".", "ok");
+    load();
+  } catch (error) {
+    say("due-msg", error.message, "error");
+    for (const button of block.querySelectorAll("button")) button.disabled = false;
+  }
+}
+
+async function load() {
+  try {
+    const [decks, due] = await Promise.all([api("/study/decks"), api("/study/due")]);
+    renderDecks(decks);
+    renderDue(due);
+  } catch (error) {
+    say("due-msg", error.message, "error");
+  }
+}
+
+function start(email) {
+  show("login-panel", false);
+  show("app", true);
+  $("who").textContent = email ? "Signed in as " + email : "Signed in";
+  load();
+}
+
+function stop() {
+  localStorage.removeItem(TOKEN_KEY);
+  show("app", false);
+  show("login-panel", true);
+  $("login-form").reset();
+}
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  say("login-msg", "");
+  const button = event.target.querySelector("button");
+  button.disabled = true;
+  try {
+    const body = await api("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: $("email").value, password: $("password").value }),
+    });
+    localStorage.setItem(TOKEN_KEY, body.access_token);
+    localStorage.setItem(EMAIL_KEY, $("email").value);
+    start($("email").value);
+  } catch (error) {
+    say("login-msg", error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("signout").addEventListener("click", stop);
+
+if (token()) {
+  start(localStorage.getItem(EMAIL_KEY));
+} else {
+  show("login-panel", true);
+}
+</script>
+</body>
+</html>

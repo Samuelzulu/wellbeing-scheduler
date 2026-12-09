@@ -1,5 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+
 from ..auth import secret_key
 from ..database.session import init_db
 from .routers import tasks, events, plans, mentor, auth, imports, study
@@ -32,6 +36,11 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["health"])
     def health() -> dict:
         return {"status": "ok"}
+
+    @app.get("/", include_in_schema=False)
+    def study_page() -> FileResponse:
+        """The one-page study UI: sign in, my decks, what is due today, grade a card."""
+        return FileResponse(Path(__file__).parent / "static" / "study.html")
 
     return app
 
