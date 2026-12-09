@@ -31,7 +31,6 @@ class TaskORM(Base):
     priority = Column(Integer, nullable=False)
     due_date = Column(Date, nullable=False)
     notes = Column(Text, nullable=True)
-    notes = Column(Text, nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     user = relationship("UserORM", back_populates="tasks")
 
@@ -44,7 +43,6 @@ class EventORM(Base):
     date = Column(Date, nullable=False)
     start_time = Column(Time, nullable=False)
     end_time = Column(Time, nullable=False)
-    category = Column(String, nullable=True)
     category = Column(String, nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     user = relationship("UserORM", back_populates="events")
@@ -77,11 +75,9 @@ class PlanORM(Base):
     created_at = Column(Date, nullable=False)
     week_start = Column(Date, nullable=False)
     weekly_balance_score = Column(Float, nullable=True)
-    weekly_balance_score = Column(Float, nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     share_token = Column(String, unique=True, nullable=True, index=True)
     user = relationship("UserORM", back_populates="plans")
-    blocks = relationship("PlanBlockORM", back_populates="plan", cascade="all, delete-orphan")
     blocks = relationship("PlanBlockORM", back_populates="plan", cascade="all, delete-orphan")
 
 
