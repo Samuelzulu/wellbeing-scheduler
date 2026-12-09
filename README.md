@@ -15,7 +15,7 @@ by Claude that explains your schedule and suggests improvements conversationally
 - FastAPI + Uvicorn (REST API)
 - Typer (CLI)
 - Anthropic SDK — claude-sonnet-4-6 (AI mentor + study assistant)
-- Pytest (255 tests)
+- Pytest (262 tests)
 
 > API calls are mocked in tests — no Anthropic credits needed to run the suite.
 
@@ -59,7 +59,7 @@ proj1/
 │   ├── test_api_plans.py      # 19 plans API tests
 │   ├── test_mentor.py         # 21 mentor tests (mocked API calls)
 │   ├── test_study.py          # 61 study assistant tests (mocked API calls)
-│   └── test_study_review.py   # 33 review-loop tests (persistence, due cards, grading)
+│   └── test_study_review.py   # 40 review-loop tests (persistence, due cards, grading)
 ├── alembic.ini
 ├── scheduler.db           # SQLite database (auto-created on first run)
 └── README.md
@@ -164,10 +164,14 @@ PYTHONPATH=. pytest tests/ -v
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/study/techniques` | The evidence-based technique knowledge base |
-| `POST` | `/study/generate` | Generate notes, flashcards, questions, an exam bundle or a video script; flashcard decks are persisted |
-| `GET` | `/study/decks/{id}/due` | Cards in a deck due on or before `?on=YYYY-MM-DD` (default today) |
-| `POST` | `/study/review` | Grade a card (again/hard/good/easy), reschedule it and log the outcome |
+| `GET` | `/study/techniques` | The evidence-based technique knowledge base (public) |
+| `POST` | `/study/generate` | Generate notes, flashcards, questions, an exam bundle or a video script; a flashcard deck is stored under the signed-in student |
+| `GET` | `/study/decks/{id}/due` | Cards in **your** deck due on or before `?on=YYYY-MM-DD` (default today) |
+| `POST` | `/study/review` | Grade one of **your** cards (again/hard/good/easy), reschedule it and log the outcome |
+
+Decks and grades are per student: the three deck endpoints need a bearer token,
+and another student's deck answers 404 rather than confirming it exists.
+`/study/techniques` stays public.
 
 ### Health
 
@@ -211,22 +215,32 @@ curl -X POST http://localhost:8000/mentor/advice \
     ]
   }'
 
+# study decks belong to a student, so log in first
+TOKEN=$(curl -s -X POST http://localhost:8000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"your-password"}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
 # generate flashcards for a topic — the deck is stored and comes back with ids
 curl -X POST http://localhost:8000/study/generate \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"flashcards","topic":"Enzyme kinetics","count":12}'
 
 # what is due in that deck today (deck_id comes from the response above)
-curl http://localhost:8000/study/decks/1/due
+curl http://localhost:8000/study/decks/1/due \
+  -H "Authorization: Bearer $TOKEN"
 
 # grade a card: it is rescheduled and the outcome is logged
 curl -X POST http://localhost:8000/study/review \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"card_id":1,"grade":"good","session_minutes":20}'
 
 # generate study notes grounded in a chapter you paste in
 curl -X POST http://localhost:8000/study/generate \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{
     "kind": "notes",
     "topic": "Enzyme kinetics",
@@ -236,10 +250,12 @@ curl -X POST http://localhost:8000/study/generate \
 # weekly practice questions, or a 10-day exam bundle
 curl -X POST http://localhost:8000/study/generate \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"questions","topic":"Enzyme kinetics","count":14,"days":7}'
 
 curl -X POST http://localhost:8000/study/generate \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"bundle","topic":"Enzyme kinetics","days":10}'
 ```
 
@@ -271,7 +287,7 @@ curl -X POST http://localhost:8000/study/generate \
 - Practice questions climb Bloom's taxonomy from remember to create
 - Video output is a shootable script (scenes, on-screen text, narration, cues), not a rendered file
 - `GET /study/techniques` exposes the knowledge base; `--study <kind> --topic <topic>` in the CLI
-- Flashcard decks are persisted, so `GET /study/decks/{id}/due` can answer "what should I review today?"
+- Flashcard decks are persisted per student, so `GET /study/decks/{id}/due` can answer "what should I review today?" for the deck's owner only
 - `POST /study/review` grades a card, moves it along the interval ladder (1, 3, 7, 16, 35 days, stretched or shrunk by an ease factor) and stores every outcome: technique, session minutes, grade, resulting interval
 - That outcome log is the training data a personalised plan needs — nothing learns from it yet
 

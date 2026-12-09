@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.database.models import StudyCardORM, StudyDeckORM, StudyReviewORM
+from src.database.models import StudyCardORM, StudyDeckORM, StudyReviewORM, UserORM
 from src.review import (
     DEFAULT_EASE,
     GRADES,
@@ -39,6 +39,20 @@ def fake_model(text: str):
     with patch("src.llm.anthropic.Anthropic", return_value=client), \
             patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
         yield client
+
+
+def _sign_in_as(client, email: str = "student@example.com") -> None:
+    response = client.post("/auth/register",
+                           json={"email": email, "password": "password123"})
+    assert response.status_code == 201
+    client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
+
+
+@pytest.fixture(autouse=True)
+def signed_in(client):
+    """Decks belong to a student, so every test here acts as one."""
+    _sign_in_as(client)
+    return client
 
 
 def cards_json(count: int = 3) -> str:
@@ -293,6 +307,56 @@ class TestReviewEndpoint:
                               json={"card_id": seventh["id"], "grade": "good"}).json()
 
         assert payload["interval_days"] == 16
+
+# ownership
+class TestOwnership:
+    def test_the_deck_belongs_to_the_signed_in_student(self, client, db):
+        make_deck(client, count=1)
+        deck = db.query(StudyDeckORM).one()
+        student = db.query(UserORM).filter(
+            UserORM.email == "student@example.com").one()
+        assert deck.user_id == student.id
+
+    def test_generate_requires_a_token(self, client):
+        client.headers.pop("Authorization", None)
+        response = client.post("/study/generate",
+                               json={"kind": "flashcards", "topic": "Enzymes"})
+        assert response.status_code == 401
+
+    def test_due_requires_a_token(self, client):
+        body = make_deck(client, count=1)
+        client.headers.pop("Authorization", None)
+        response = client.get(f"/study/decks/{body['deck_id']}/due")
+        assert response.status_code == 401
+
+    def test_review_requires_a_token(self, client):
+        body = make_deck(client, count=1)
+        client.headers.pop("Authorization", None)
+        response = client.post("/study/review", json={
+            "card_id": body["cards"][0]["id"], "grade": "good",
+        })
+        assert response.status_code == 401
+
+    def test_techniques_stay_public(self, client):
+        client.headers.pop("Authorization", None)
+        assert client.get("/study/techniques").status_code == 200
+
+    def test_another_student_cannot_see_the_deck(self, client):
+        body = make_deck(client, count=1)
+        _sign_in_as(client, "other@example.com")
+        response = client.get(f"/study/decks/{body['deck_id']}/due")
+        assert response.status_code == 404
+
+    def test_another_student_cannot_grade_the_cards(self, client, db):
+        body = make_deck(client, count=1)
+        card_id = body["cards"][0]["id"]
+        _sign_in_as(client, "other@example.com")
+
+        response = client.post("/study/review",
+                               json={"card_id": card_id, "grade": "good"})
+
+        assert response.status_code == 404
+        assert db.query(StudyReviewORM).count() == 0
 
     def test_unknown_card_returns_404(self, client):
         response = client.post("/study/review",

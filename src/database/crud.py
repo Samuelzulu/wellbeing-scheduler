@@ -188,17 +188,18 @@ def get_user_by_id(db: Session, user_id: int) -> Optional["UserORM"]:
 
 
 # Study decks and reviews
-def create_deck(db: Session, topic: str, cards: List,
+def create_deck(db: Session, topic: str, cards: List, user_id: int,
                 level: Optional[str] = None) -> Tuple[StudyDeckORM, List[StudyCardORM]]:
     """
-    Persist a generated flashcard deck. `cards` are Pydantic Flashcards that
-    already carry a review date.
+    Persist a generated flashcard deck for the student who owns it. `cards` are
+    Pydantic Flashcards that already carry a review date.
 
     Returns the deck and its card rows in the same order as `cards`, so the
     caller can attach the new ids to the response it is about to send.
     """
     created_on = date.today()
-    deck = StudyDeckORM(topic=topic, level=level, created_at=created_on)
+    deck = StudyDeckORM(topic=topic, level=level, created_at=created_on,
+                        user_id=user_id)
     db.add(deck)
     db.flush()  # get deck.id before adding cards
 
@@ -225,8 +226,14 @@ def create_deck(db: Session, topic: str, cards: List,
     return deck, rows
 
 
-def get_deck(db: Session, deck_id: int) -> Optional[StudyDeckORM]:
-    return db.query(StudyDeckORM).filter(StudyDeckORM.id == deck_id).first()
+def get_deck(db: Session, deck_id: int, user_id: int) -> Optional[StudyDeckORM]:
+    """One deck owned by `user_id`, or None. Another student's deck looks the
+    same as a deck that does not exist, so its existence does not leak."""
+    return (
+        db.query(StudyDeckORM)
+        .filter(StudyDeckORM.id == deck_id, StudyDeckORM.user_id == user_id)
+        .first()
+    )
 
 
 def get_due_cards(db: Session, deck_id: int, on: date) -> List[StudyCardORM]:
@@ -239,16 +246,22 @@ def get_due_cards(db: Session, deck_id: int, on: date) -> List[StudyCardORM]:
     )
 
 
-def record_review(db: Session, card_id: int, grade: str,
-                  session_minutes: int) -> Optional[Tuple[StudyCardORM, StudyReviewORM]]:
+def record_review(db: Session, card_id: int, grade: str, session_minutes: int,
+                  user_id: int) -> Optional[Tuple[StudyCardORM, StudyReviewORM]]:
     """
     Grade a card: reschedule it and append the outcome to the review log.
 
-    Returns (card, review), or None when the card does not exist. The log row
-    keeps the technique and the session length as they were at the time, which
-    is the data a personalised study plan would learn from.
+    Returns (card, review), or None when the card does not exist or its deck
+    belongs to another student. The log row keeps the technique and the session
+    length as they were at the time, which is the data a personalised study
+    plan would learn from.
     """
-    card = db.query(StudyCardORM).filter(StudyCardORM.id == card_id).first()
+    card = (
+        db.query(StudyCardORM)
+        .join(StudyDeckORM)
+        .filter(StudyCardORM.id == card_id, StudyDeckORM.user_id == user_id)
+        .first()
+    )
     if not card:
         return None
 

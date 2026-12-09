@@ -335,6 +335,16 @@ class TestGenerateGuardRails:
 
 # API
 class TestStudyAPI:
+    @pytest.fixture(autouse=True)
+    def signed_in(self, client):
+        """/study/generate stores decks under a student, so sign one in."""
+        response = client.post("/auth/register", json={
+            "email": "student@example.com", "password": "password123",
+        })
+        assert response.status_code == 201
+        client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
+        return client
+
     def test_lists_techniques(self, client):
         response = client.get("/study/techniques")
         assert response.status_code == 200
